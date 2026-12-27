@@ -1,0 +1,52 @@
+name: LineageOS OTA
+
+on:
+  schedule:
+    - cron: '23 2 10 * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Build with source updates, build the current checkout, or test VM start and shutdown
+        type: choice
+        options: [build, snapshot, smoke]
+        default: build
+
+concurrency:
+  group: rmx1971-azure-builder
+  cancel-in-progress: false
+
+jobs:
+  ota:
+    if: github.repository == 'vipins5/RMX1971-Android17' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 285
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_VM_ID: ${{ vars.AZURE_VM_ID }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Start the Azure builder
+        id: start
+        timeout-minutes: 8
+        run: python3 automation/ota.py start
+      - name: Test the VM and build disk
+        if: inputs.mode == 'smoke'
+        timeout-minutes: 6
+        run: python3 automation/ota.py smoke
+      - name: Build and publish the OTA
+        if: inputs.mode != 'smoke'
+        timeout-minutes: 267
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OTA_SYNC: ${{ inputs.mode != 'snapshot' }}
+        run: python3 automation/ota.py build "$OTA_SYNC"
+      - name: Deallocate the Azure builder
+        if: always() && steps.start.outputs.owned == 'true'
+        timeout-minutes: 8
+        run: python3 automation/ota.py stop
