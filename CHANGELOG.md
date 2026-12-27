@@ -9,6 +9,7 @@
 ## 2026-12-25 · LineageOS 24.0 and standalone F.06 recovery
 
 - Booted Android 17 successfully on the Realme 5 Pro. The standalone LineageOS Recovery includes a firmware detection correction for Realme UI 2.0 F.06.
+- **Sensor HAL packaging.** The build uses an RMX1971-specific sensor executable, init service, and VINTF manifest. These replace the conflicting generic sensor HAL that previously caused duplicate build outputs.
 - **GPS and network location.** GPS Test obtained a GNSS fix in 7.4 seconds, and Android recorded 24 location reports. Precise, approximate, and background location permissions were granted to Google Play services on the test phone. Network-assisted location was not tested separately. These permission grants are device settings and are not included in the ROM ZIP.
 - **Wired USB debugging.** The Qualcomm DWC3 kernel driver timed out while enabling the USB control endpoint, before the tested Windows laptop could enumerate the phone. The failure was reproduced with ADB only and with File Transfer plus ADB. Wireless debugging worked as a workaround.
 - A [candidate kernel backport](patches/dwc3-usb2-endpoint-lpm.patch) addresses USB2 PHY power management during endpoint commands. It applies to the RMX1971 kernel source and still needs a build and an on-device USB test before it can be released.

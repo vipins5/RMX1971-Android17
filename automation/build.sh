@@ -151,6 +151,19 @@ set -e
 ((setup_status == 0))
 breakfast RMX1971 userdebug
 m -j8 bacon
+if [[ "${OTA_USB_TEST:-false}" == true ]]; then
+    object=out/target/product/RMX1971/obj/KERNEL_OBJ/drivers/usb/dwc3/gadget.o
+    if [[ ! "$object" -nt "$result/build-start" ]]; then
+        printf 'The patched DWC3 driver was not recompiled.\n' >&2
+        exit 1
+    fi
+    vendor=out/target/product/RMX1971/vendor
+    test -s "$vendor/bin/hw/android.hardware.sensors@2.0-service.multihal.RMX1971"
+    grep -Fq 'android.hardware.sensors@2.0-service.multihal.RMX1971' \
+        "$vendor/etc/init/android.hardware.sensors@2.0-service-multihal-RMX1971.rc"
+    test -s "$vendor/etc/vintf/manifest/android.hardware.sensors@2.0-multihal-RMX1971.xml"
+    printf 'Verified the RMX1971 sensor HAL, init service and VINTF manifest.\n'
+fi
 fi
 
 # Older named ZIPs can be hard links to the latest OTA and share its mtime.
@@ -173,11 +186,13 @@ fi
 cp --reflink=auto "$rom" "$result/"
 rom="$result/$(basename "$rom")"
 python3 - "$rom" "$source_hash" "$expected_cert" "${OTA_USB_TEST:-false}" >"$result/result.json" <<'PY'
+import gzip
 import hashlib
 import json
 import pathlib
 import re
 import ssl
+import struct
 import sys
 import zipfile
 
@@ -198,6 +213,17 @@ with zipfile.ZipFile(rom) as archive:
         boot = archive.read("boot.img")
         if len(boot) != 64 * 1024 * 1024 or not boot.startswith(b"ANDROID!") or boot[-64:-60] != b"AVBf":
             raise SystemExit("Unexpected RMX1971 test boot image")
+        recovery = archive.read("recovery.img")
+        if not recovery.startswith(b"ANDROID!"):
+            raise SystemExit("Unexpected RMX1971 recovery image")
+        kernel_size, _, ramdisk_size = struct.unpack_from("<3I", recovery, 8)
+        page_size, header_version = struct.unpack_from("<2I", recovery, 36)
+        if page_size != 4096 or header_version != 1:
+            raise SystemExit("Unexpected RMX1971 recovery header")
+        start = page_size + (kernel_size + page_size - 1) // page_size * page_size
+        ramdisk = gzip.decompress(recovery[start:start + ramdisk_size])
+        if not all(marker in ramdisk for marker in (b"ro.boot.prjname\0", b"ro.device.latest_fw\0", b"19691\0")):
+            raise SystemExit("The bundled recovery lacks the F.06 firmware detection markers")
         (rom.parent / "boot.img").write_bytes(boot)
         extra.update(boot_sha256=hashlib.sha256(boot).hexdigest(), boot_size=len(boot))
 
