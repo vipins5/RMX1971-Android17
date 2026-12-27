@@ -93,8 +93,10 @@ arm = Azure().call
 
 
 def power():
-    codes = [item["code"] for item in arm("get", ARM + "/instanceView" + API)["statuses"]]
-    return next(code.removeprefix("PowerState/") for code in codes if code.startswith("PowerState/"))
+    response = arm("get", ARM + "/instanceView" + API)
+    codes = (item["code"] for item in response.get("statuses", []))
+    return next((code.removeprefix("PowerState/") for code in codes if code.startswith("PowerState/")),
+                "transitioning")
 
 
 def wait_power(expected, seconds=300):
@@ -261,7 +263,9 @@ def main():
         wait_power("running")
     elif verb == "smoke":
         guest("smoke", "#!/bin/bash\nset -e\nmountpoint -q /mnt/android-build\n"
-              "test -d /mnt/android-build/lineage-24.0/.repo\nprintf 'Azure builder is ready.\\n'\n", 120)
+              "runuser -u rombuilder -- test -d /mnt/android-build/lineage-24.0/.repo\n"
+              "runuser -u rombuilder -- test -r /mnt/android-build/lineage-24.0/.android-certs/releasekey.pk8\n"
+              "printf 'Azure builder and signing directory are ready.\\n'\n", 120)
     elif verb == "build":
         build(sys.argv[2])
     elif verb == "stop":
