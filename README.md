@@ -1,8 +1,7 @@
 # Realme 5 Pro Android 17 builds
 
-Build artifacts for the Realme 5 Pro (RMX1971).
+Unofficial LineageOS 24.0 and LineageOS Recovery for the Realme 5 Pro (RMX1971).
 
-- LineageOS 24.0 is the unofficial Android 17 ROM built on December 25, 2026.
-- OrangeFox R12.0_4 was built from upstream OrangeFox and [Dain’s RMX1971 device tree](https://github.com/0xdain/recovery_device_realme_RMX1971/tree/a5e6c5330e5cc7b9f7dc48ef1fdcc9a451d05575).
+Download the ROM, the standalone F.06 recovery image, and their SHA-256 checksums from the [release](https://github.com/vipins5/RMX1971-Android17/releases/tag/rmx1971-20261226).
 
-Download the ROM, recovery ZIP, standalone recovery image, and SHA-256 checksums from [Releases](https://github.com/vipins5/RMX1971-Android17/releases). The build artifacts passed archive and checksum checks. Booting the recovery, installing the Android 17 ROM with it, and decrypting Android 17 user data still require an on-device test.
+Use the standalone F.06 recovery asset on Realme UI 2.0 F.06. It contains the firmware-detection fix for the ROM installer. The original recovery inside the ROM ZIP predates that fix. The original LineageOS recovery booted on the test RMX1971. The corrected image was flashed successfully, and the ROM install retry is pending.
