@@ -53,8 +53,13 @@ class Azure:
                 "scope": "https://management.azure.com/.default",
             }).encode()
             uri = f"https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token"
-            with urllib.request.urlopen(uri, form, timeout=30) as response:
-                credential = json.load(response)
+            try:
+                with urllib.request.urlopen(uri, form, timeout=30) as response:
+                    credential = json.load(response)
+            except urllib.error.HTTPError as error:
+                result = json.loads(error.read())
+                codes = ", ".join(map(str, result.get("error_codes", [])))
+                raise RuntimeError(f"Azure federation failed (HTTP {error.code}, Entra codes {codes})") from None
             self.token = credential["access_token"]
             self.expires = time.monotonic() + int(credential["expires_in"])
         return "Bearer " + self.token
