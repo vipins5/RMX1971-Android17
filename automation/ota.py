@@ -172,13 +172,23 @@ def build(sync):
     feed = load_feed()
     previous = feed[0].get("source_sha256", "") if feed else ""
     resume = os.environ.get("OTA_RESUME_RUN", "")
+    usb_test = os.environ.get("OTA_USB_TEST") == "true"
+    if usb_test and (resume or sync != "false"):
+        raise SystemExit("A USB test requires a fresh build of the current checkout")
     if resume and (sync != "false" or not re.fullmatch(r"[0-9]+-[0-9]+", resume) or resume == RUN):
         raise SystemExit("Resume requires snapshot mode and a previous run ID in ID-attempt format")
     options = {"OTA_RUN_ID": RUN, "OTA_SYNC": sync, "OTA_PREVIOUS_SOURCE": previous,
-               "OTA_RESUME_RUN": resume}
+               "OTA_RESUME_RUN": resume, "OTA_USB_TEST": str(usb_test).lower()}
     variables = " ".join("--setenv=" + shlex.quote(f"{k}={v}") for k, v in options.items())
     source = (ROOT / "automation" / "build.sh").read_text(encoding="utf-8")
     directory = f"/mnt/android-build/logs/ota/{RUN}"
+    patch_setup = ""
+    if usb_test:
+        patch = (ROOT / "patches" / "dwc3-usb2-endpoint-lpm.patch").read_text(encoding="utf-8")
+        patch_setup = f"""cat > {directory}/usb-test.patch <<'RMX_USB_PATCH'
+{patch}
+RMX_USB_PATCH
+"""
     launcher = f"""#!/bin/bash
 set -e
 mountpoint -q /mnt/android-build
@@ -186,7 +196,7 @@ install -d -o rombuilder -g rombuilder {directory}
 cat > {directory}/build.sh <<'RMX_BUILD_SCRIPT'
 {source}
 RMX_BUILD_SCRIPT
-cat > {directory}/runner.sh <<'RMX_RUNNER'
+{patch_setup}cat > {directory}/runner.sh <<'RMX_RUNNER'
 #!/bin/bash
 cd {directory} || exit 1
 /bin/bash build.sh > launcher.log 2>&1
@@ -239,12 +249,17 @@ fi
     if data["datetime"] <= 1798174179:
         raise SystemExit("The build is not newer than the installed RMX1971 release")
     date = datetime.datetime.fromtimestamp(data["datetime"], datetime.timezone.utc).date()
-    tag = f"ota-{date:%Y%m%d}-{RUN}"
-    release = github("POST", f"/repos/{REPO}/releases", {
-        "tag_name": tag,
-        "target_commitish": os.environ["GITHUB_SHA"],
-        "name": f"Realme 5 Pro (RMX1971) · LineageOS 24.0 OTA · {date}",
-        "body": (
+    if usb_test:
+        tag = f"usb-test-{date:%Y%m%d}-{RUN}"
+        name = f"Realme 5 Pro (RMX1971) · USB kernel test · {date}"
+        body = (
+            "Hardware test build for the DWC3 USB2 endpoint timeout. "
+            "This draft is excluded from the OTA feed pending wired ADB verification."
+        )
+    else:
+        tag = f"ota-{date:%Y%m%d}-{RUN}"
+        name = f"Realme 5 Pro (RMX1971) · LineageOS 24.0 OTA · {date}"
+        body = (
             "Unofficial LineageOS 24.0 (Android 17) for the Realme 5 Pro (RMX1971).\n\n"
             f"Android security patch level is {data['patch_level']}.\n\n"
             "## Installation\n\n"
@@ -253,7 +268,12 @@ fi
             "the [F.06 recovery release](https://github.com/vipins5/RMX1971-Android17/releases/tag/rmx1971-20261226).\n\n"
             "The workflow verifies the OTA signing certificate and the uploaded ZIP's SHA-256 checksum. "
             "Installation on a phone requires a separate test."
-        ),
+        )
+    release = github("POST", f"/repos/{REPO}/releases", {
+        "tag_name": tag,
+        "target_commitish": os.environ["GITHUB_SHA"],
+        "name": name,
+        "body": body,
         "draft": True,
         "prerelease": True,
     })
@@ -268,6 +288,12 @@ fi
         raise SystemExit("GitHub's ROM digest or size did not match the VM build")
     if "SHA256SUMS.txt" not in by_name:
         raise SystemExit("GitHub did not confirm the checksum asset")
+    if usb_test:
+        boot = by_name.get("boot.img", {})
+        if boot.get("digest") != "sha256:" + data["boot_sha256"] or boot.get("size") != data["boot_size"]:
+            raise SystemExit("GitHub did not confirm the test boot image")
+        print(f"USB test draft {tag}: {release['html_url']}", flush=True)
+        return
     release = github("PATCH", f"/repos/{REPO}/releases/{release_id}", {"draft": False})
     public_assets = github("GET", f"/repos/{REPO}/releases/{release_id}/assets")
     public_rom = next(item for item in public_assets if item["id"] == rom["id"])

@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Build with source updates, build the current checkout, or test VM start and shutdown
+        description: Sync and build, build the current checkout, build a USB test draft, or test VM start and shutdown
         type: choice
-        options: [build, snapshot, smoke]
+        options: [build, snapshot, usb-test, smoke]
         default: build
       resume_run:
         description: Optional previous run ID and attempt (ID-attempt) for a snapshot that compiled but could not publish
@@ -47,7 +47,8 @@ jobs:
         timeout-minutes: 267
         env:
           GH_TOKEN: ${{ github.token }}
-          OTA_SYNC: ${{ inputs.mode != 'snapshot' }}
+          OTA_SYNC: ${{ inputs.mode != 'snapshot' && inputs.mode != 'usb-test' }}
+          OTA_USB_TEST: ${{ inputs.mode == 'usb-test' }}
           OTA_RESUME_RUN: ${{ inputs.resume_run }}
         run: python3 automation/ota.py build "$OTA_SYNC"
       - name: Deallocate the Azure builder

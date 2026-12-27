@@ -9,7 +9,9 @@ sha256sum --check SHA256SUMS.txt
 name=$(python3 -c 'import json; print(json.load(open("result.json"))["filename"])')
 [[ "$name" =~ ^lineage-24\.0-[0-9]{8}-UNOFFICIAL-RMX1971\.zip$ ]]
 
-for file in "$name" SHA256SUMS.txt; do
+files=("$name" SHA256SUMS.txt)
+if [[ -f boot.img ]]; then files+=(boot.img); fi
+for file in "${files[@]}"; do
     # Read the protected Run Command parameter via stdin rather than argv.
     printf 'header = "Authorization: Bearer %s"\n' "${OTA_GITHUB_TOKEN:?}" |
         curl --config - --silent --show-error --fail --request POST \

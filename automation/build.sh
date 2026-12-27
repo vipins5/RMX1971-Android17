@@ -7,6 +7,7 @@ serial="${OTA_RUN_ID:?missing build ID}"
 [[ "${OTA_SYNC:?missing sync setting}" =~ ^(true|false)$ ]]
 [[ "${OTA_PREVIOUS_SOURCE:-}" =~ ^([a-f0-9]{64})?$ ]]
 [[ "${OTA_RESUME_RUN:-}" =~ ^([0-9]+-[0-9]+)?$ ]]
+[[ "${OTA_USB_TEST:-false}" =~ ^(true|false)$ ]]
 [[ $(id -un) == rombuilder ]]
 mountpoint -q "$base"
 cd "$base/lineage-24.0"
@@ -18,7 +19,18 @@ mkdir -p "$result"
 log="$result/build.log"
 exec 3>&1
 exec >"$log" 2>&1
-trap 'code=$?; if ((code)); then tail -c 2900 "$log" >&3; fi' EXIT
+kernel="$base/lineage-24.0/kernel/realme/sdm710"
+kernel_patched=false
+finish() {
+    local code=$?
+    if "$kernel_patched" && ! git -C "$kernel" apply --reverse "$result/usb-test.patch"; then
+        printf 'Could not restore the kernel source after the USB test build.\n' >&2
+        code=1
+    fi
+    if ((code)); then tail -c 2900 "$log" >&3; fi
+    exit "$code"
+}
+trap finish EXIT
 export GIT_TERMINAL_PROMPT=0 LC_ALL=C
 
 # Verify the existing signing identity. Keys stay on the VM.
@@ -30,6 +42,7 @@ fingerprint=$(openssl x509 -in .android-certs/releasekey.x509.pem -outform DER |
 if [[ -n "${OTA_RESUME_RUN:-}" ]]; then
     [[ "$OTA_SYNC" == false && "$OTA_RESUME_RUN" != "$serial" ]]
     compiled="$base/logs/ota/$OTA_RESUME_RUN"
+    test ! -e "$compiled/usb-test.patch"
     source_hash=$(cat "$compiled/source.sha256")
     [[ "$source_hash" =~ ^[a-f0-9]{64}$ ]]
     grep -q '#### build completed successfully' "$compiled/build.log"
@@ -122,6 +135,14 @@ if [[ "$OTA_SYNC" == true && "$source_hash" == "${OTA_PREVIOUS_SOURCE:-}" ]]; th
 fi
 
 touch "$result/build-start"
+if [[ "${OTA_USB_TEST:-false}" == true ]]; then
+    git -C "$kernel" diff --quiet HEAD -- drivers/usb/dwc3/gadget.c
+    git -C "$kernel" apply "$result/usb-test.patch"
+    kernel_patched=true
+    source_hash=$(printf '%s\n%s\n' "$source_hash" "$(sha256sum "$result/usb-test.patch" | cut -d' ' -f1)" |
+        sha256sum | cut -d' ' -f1)
+    printf 'Compiling with the DWC3 USB2 endpoint patch.\n'
+fi
 printf 'Compiling the signed RMX1971 OTA.\n'
 set +eu
 source build/envsetup.sh
@@ -151,7 +172,7 @@ if ! grep -Fqx 'lineage.updater.uri=https://raw.githubusercontent.com/vipins5/RM
 fi
 cp --reflink=auto "$rom" "$result/"
 rom="$result/$(basename "$rom")"
-python3 - "$rom" "$source_hash" "$expected_cert" >"$result/result.json" <<'PY'
+python3 - "$rom" "$source_hash" "$expected_cert" "${OTA_USB_TEST:-false}" >"$result/result.json" <<'PY'
 import hashlib
 import json
 import pathlib
@@ -161,6 +182,7 @@ import sys
 import zipfile
 
 rom = pathlib.Path(sys.argv[1])
+extra = {}
 with zipfile.ZipFile(rom) as archive:
     bad_file = archive.testzip()
     if bad_file:
@@ -172,6 +194,12 @@ with zipfile.ZipFile(rom) as archive:
         certificate = ssl.PEM_cert_to_DER_cert(certificate.decode())
     if hashlib.sha256(certificate).hexdigest() != sys.argv[3]:
         raise SystemExit("The OTA certificate does not match the installed ROM")
+    if sys.argv[4] == "true":
+        boot = archive.read("boot.img")
+        if len(boot) != 64 * 1024 * 1024 or not boot.startswith(b"ANDROID!") or boot[-64:-60] != b"AVBf":
+            raise SystemExit("Unexpected RMX1971 test boot image")
+        (rom.parent / "boot.img").write_bytes(boot)
+        extra.update(boot_sha256=hashlib.sha256(boot).hexdigest(), boot_size=len(boot))
 
 if (metadata.get("ota-type") != "BLOCK" or metadata.get("post-sdk-level") != "37"
         or "RMX1971" not in metadata.get("pre-device", "").split(",")
@@ -185,7 +213,11 @@ print(json.dumps(dict(filename=rom.name, size=rom.stat().st_size, sha256=digest,
                       datetime=int(metadata["post-timestamp"]), sdk=37,
                       patch_level=metadata["post-security-patch-level"],
                       property_files=metadata.get("ota-property-files", "").strip(),
-                      source_sha256=sys.argv[2]), separators=(",", ":")))
+                      source_sha256=sys.argv[2], **extra), separators=(",", ":")))
 PY
-printf '%s  %s\n' "$(sha256sum "$rom" | cut -d' ' -f1)" "$(basename "$rom")" >"$result/SHA256SUMS.txt"
+(
+    cd "$result"
+    sha256sum "$(basename "$rom")"
+    if [[ "${OTA_USB_TEST:-false}" == true ]]; then sha256sum boot.img; fi
+) >"$result/SHA256SUMS.txt"
 printf 'RMX_BUILD_RESULT=%s\n' "$(cat "$result/result.json")" >&3
