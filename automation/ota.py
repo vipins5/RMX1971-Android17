@@ -238,17 +238,21 @@ fi
         raise SystemExit("The build is not newer than the advertised release")
     if data["datetime"] <= 1798174179:
         raise SystemExit("The build is not newer than the installed RMX1971 release")
-    date = datetime.datetime.fromtimestamp(data["datetime"], datetime.timezone.utc).strftime("%Y%m%d")
-    tag = f"ota-{date}-{RUN}"
+    date = datetime.datetime.fromtimestamp(data["datetime"], datetime.timezone.utc).date()
+    tag = f"ota-{date:%Y%m%d}-{RUN}"
     release = github("POST", f"/repos/{REPO}/releases", {
         "tag_name": tag,
         "target_commitish": os.environ["GITHUB_SHA"],
-        "name": f"RMX1971 LineageOS 24.0 OTA {date}",
+        "name": f"Realme 5 Pro (RMX1971) · LineageOS 24.0 OTA · {date}",
         "body": (
-            f"Unofficial LineageOS 24.0 (Android 17) for Realme 5 Pro RMX1971.\n\n"
-            f"Android security patch level: {data['patch_level']}.\n\n"
-            "The package was built on Azure and its OTA certificate matches the previous release. "
-            "On-device installation of this build has not been tested by the workflow."
+            "Unofficial LineageOS 24.0 (Android 17) for the Realme 5 Pro (RMX1971).\n\n"
+            f"Android security patch level is {data['patch_level']}.\n\n"
+            "## Installation\n\n"
+            "Use **Settings → System → Updater** on a build already enrolled in this project's OTA feed. "
+            "For a manual installation on Realme UI 2.0 F.06, use the standalone LineageOS Recovery from "
+            "the [F.06 recovery release](https://github.com/vipins5/RMX1971-Android17/releases/tag/rmx1971-20261226).\n\n"
+            "The workflow verifies the OTA signing certificate and the uploaded ZIP's SHA-256 checksum. "
+            "Installation on a phone requires a separate test."
         ),
         "draft": True,
         "prerelease": True,
