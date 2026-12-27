@@ -1,0 +1,53 @@
+Subject: [PATCH] usb: dwc3: keep the USB2 PHY awake during endpoint commands
+
+Backport of Linux commit 87dd96111b0bb8e616fcbd74dbf4bb4182f2c596 by
+Thinh Nguyen, adapted to the RMX1971 4.9 vendor gadget driver.
+
+diff --git a/drivers/usb/dwc3/gadget.c b/drivers/usb/dwc3/gadget.c
+--- a/drivers/usb/dwc3/gadget.c
++++ b/drivers/usb/dwc3/gadget.c
+@@ -335,24 +335,20 @@
+ 	u32			reg;
+ 
+ 	int			cmd_status = 0;
+-	int			susphy = false;
++	u32			saved_config = 0;
+ 	int			ret = -EINVAL;
+ 
+ 	/*
+-	 * Synopsys Databook 2.60a states, on section 6.3.2.5.[1-8], that if
+-	 * we're issuing an endpoint command, we must check if
+-	 * GUSB2PHYCFG.SUSPHY bit is set. If it is, then we need to clear it.
+-	 *
+-	 * We will also set SUSPHY bit to what it was before returning as stated
+-	 * by the same section on Synopsys databook.
++	 * Keep the USB2 PHY awake across endpoint commands. Restore
++	 * the suspend and low-power settings when the command returns.
+ 	 */
+ 	if (dwc->gadget.speed <= USB_SPEED_HIGH) {
+ 		reg = dwc3_readl(dwc->regs, DWC3_GUSB2PHYCFG(0));
+-		if (unlikely(reg & DWC3_GUSB2PHYCFG_SUSPHY)) {
+-			susphy = true;
+-			reg &= ~DWC3_GUSB2PHYCFG_SUSPHY;
+-			dwc3_writel(dwc->regs, DWC3_GUSB2PHYCFG(0), reg);
+-		}
++		saved_config = reg & (DWC3_GUSB2PHYCFG_SUSPHY |
++				      DWC3_GUSB2PHYCFG_ENBLSLPM);
++		if (saved_config)
++			dwc3_writel(dwc->regs, DWC3_GUSB2PHYCFG(0),
++				   reg & ~saved_config);
+ 	}
+ 
+ 	dwc3_writel(dep->regs, DWC3_DEPCMDPAR0, params->param0);
+@@ -423,9 +419,9 @@
+ 		}
+ 	}
+ 
+-	if (unlikely(susphy)) {
++	if (saved_config) {
+ 		reg = dwc3_readl(dwc->regs, DWC3_GUSB2PHYCFG(0));
+-		reg |= DWC3_GUSB2PHYCFG_SUSPHY;
++		reg |= saved_config;
+ 		dwc3_writel(dwc->regs, DWC3_GUSB2PHYCFG(0), reg);
+ 	}
+ 

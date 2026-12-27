@@ -9,6 +9,8 @@ Unofficial Android 17 ROMs and LineageOS Recovery for the Realme 5 Pro (RMX1971)
 
 Use the standalone LineageOS Recovery image on F.06. It contains the firmware-detection fix for the ROM installer. The recovery bundled with the December 25 ROM predates that fix. The December 25 ROM has booted successfully on the test RMX1971.
 
+See the [changelog](CHANGELOG.md) for release changes, GPS and network-location test results, and the status of wired USB debugging.
+
 ## Automatic updates
 
 The [LineageOS OTA workflow](https://github.com/vipins5/RMX1971-Android17/actions/workflows/lineage-ota.yml) runs on the **10th of each month at 02:23 UTC**. It starts the Azure builder when it is deallocated, syncs the source, preserves local build fixes, and builds an update when the source changes. It checks the OTA certificate against the installed release and verifies the uploaded ROM checksum before advertising the update. The workflow deallocates the builder after the run, including after build failures. It leaves an already running VM alone.

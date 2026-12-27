@@ -1,0 +1,14 @@
+# RMX1971 changelog
+
+## 2026-12-27 · LineageOS 24.0 OTA
+
+- Added this repository's update feed to LineageOS Updater.
+- Published a signed Android 17 package using the same OTA certificate as the December 25 build. The security patch level is 2026-11-01.
+- The December 27 package has not been installed on the test phone. See the [release](https://github.com/vipins5/RMX1971-Android17/releases/tag/ota-20261227-52070111937-1) for installation instructions.
+
+## 2026-12-25 · LineageOS 24.0 and standalone F.06 recovery
+
+- Booted Android 17 successfully on the Realme 5 Pro. The standalone LineageOS Recovery includes a firmware detection correction for Realme UI 2.0 F.06.
+- **GPS and network location.** GPS Test obtained a GNSS fix in 7.4 seconds, and Android recorded 24 location reports. Precise, approximate, and background location permissions were granted to Google Play services on the test phone. Network-assisted location was not tested separately. These permission grants are device settings and are not included in the ROM ZIP.
+- **Wired USB debugging.** The Qualcomm DWC3 kernel driver timed out while enabling the USB control endpoint, before the tested Windows laptop could enumerate the phone. The failure was reproduced with ADB only and with File Transfer plus ADB. Wireless debugging worked as a workaround.
+- A [candidate kernel backport](patches/dwc3-usb2-endpoint-lpm.patch) addresses USB2 PHY power management during endpoint commands. It applies to the RMX1971 kernel source and still needs a build and an on-device USB test before it can be released.
