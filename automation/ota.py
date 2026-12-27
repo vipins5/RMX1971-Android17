@@ -264,6 +264,7 @@ def main():
     elif verb == "smoke":
         guest("smoke", "#!/bin/bash\nset -e\nmountpoint -q /mnt/android-build\n"
               "runuser -u rombuilder -- test -d /mnt/android-build/lineage-24.0/.repo\n"
+              "runuser -u rombuilder -- test -w /mnt/android-build/logs\n"
               "runuser -u rombuilder -- test -r /mnt/android-build/lineage-24.0/.android-certs/releasekey.pk8\n"
               "printf 'Azure builder and signing directory are ready.\\n'\n", 120)
     elif verb == "build":

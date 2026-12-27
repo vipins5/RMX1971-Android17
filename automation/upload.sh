@@ -4,7 +4,7 @@ set -euo pipefail
 [[ "${OTA_RUN_ID:?}" =~ ^[0-9]+-[0-9]+$ ]]
 [[ "${OTA_RELEASE_ID:?}" =~ ^[0-9]+$ ]]
 mountpoint -q /mnt/android-build
-cd "/mnt/android-build/ota/$OTA_RUN_ID"
+cd "/mnt/android-build/logs/ota/$OTA_RUN_ID"
 sha256sum --check SHA256SUMS.txt
 name=$(python3 -c 'import json; print(json.load(open("result.json"))["filename"])')
 [[ "$name" =~ ^lineage-24\.0-[0-9]{8}-UNOFFICIAL-RMX1971\.zip$ ]]

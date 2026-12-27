@@ -12,7 +12,7 @@ cd "$base/lineage-24.0"
 
 exec 9>"$base/logs/workflow.lock"
 flock -n 9
-result="$base/ota/$serial"
+result="$base/logs/ota/$serial"
 mkdir -p "$result"
 log="$result/build.log"
 exec 3>&1
