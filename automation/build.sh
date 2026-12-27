@@ -19,6 +19,7 @@ exec 3>&1
 exec >"$log" 2>&1
 trap 'code=$?; if ((code)); then tail -c 2900 "$log" >&3; fi' EXIT
 export GIT_TERMINAL_PROMPT=0 LC_ALL=C
+printf 'Preparing the RMX1971 checkout (%s sync).\n' "$OTA_SYNC"
 
 # Keep every local device fix and leave conflicted stashes recoverable.
 python3 - "$OTA_SYNC" "$result/source.sha256" <<'PY'
@@ -78,7 +79,11 @@ if "lineage.updater.uri" not in data:
 elif line not in data.splitlines():
     raise SystemExit("The RMX1971 tree already configures a different OTA feed")
 
-digest = hashlib.sha256(output(["repo", "manifest", "-r"]))
+if sys.argv[1] == "true":
+    revisions = output(["repo", "manifest", "-r"])
+else:
+    revisions = output(["git", "rev-parse", "HEAD"], config.parent)
+digest = hashlib.sha256(revisions)
 for name in sorted(set(dirty) | {str(config.parent)}):
     digest.update(name.encode())
     digest.update(output(["git", "diff", "--binary", "HEAD"], name))
@@ -94,7 +99,7 @@ for name in sorted(set(dirty) | {str(config.parent)}):
 pathlib.Path(sys.argv[2]).write_text(digest.hexdigest() + "\n")
 PY
 source_hash=$(cat "$result/source.sha256")
-if [[ "$source_hash" == "${OTA_PREVIOUS_SOURCE:-}" ]]; then
+if [[ "$OTA_SYNC" == true && "$source_hash" == "${OTA_PREVIOUS_SOURCE:-}" ]]; then
     printf 'RMX_BUILD_RESULT={"skipped":true}\n' >&3
     exit 0
 fi
@@ -106,6 +111,7 @@ fingerprint=$(openssl x509 -in .android-certs/releasekey.x509.pem -outform DER |
 [[ "${fingerprint%% *}" == "$expected_cert" ]]
 
 touch "$result/build-start"
+printf 'Compiling the signed RMX1971 OTA.\n'
 set +eu
 source build/envsetup.sh
 setup_status=$?

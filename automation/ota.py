@@ -113,7 +113,7 @@ def command_url(label):
     return ARM + f"/runCommands/ota-{label}-{RUN}" + API
 
 
-def guest(label, source, timeout, params=None, protected=None):
+def guest(label, source, timeout, params=None, protected=None, marker=None):
     body = {
         "location": "eastus2",
         "properties": {
@@ -134,12 +134,15 @@ def guest(label, source, timeout, params=None, protected=None):
         response = arm("get", url + "&%24expand=instanceView")
         view = response.get("properties", {}).get("instanceView", {})
         state = view.get("executionState", "Pending")
-        if state in ("Succeeded", "Failed", "TimedOut", "Canceled", "Cancelled"):
-            print(view.get("output") or "", end="", flush=True)
+        logs = view.get("output") or ""
+        if state in ("Succeeded", "Failed", "TimedOut", "Canceled", "Cancelled") and (
+            marker is None or marker in logs.splitlines()
+        ):
+            print(logs, end="", flush=True)
             if state != "Succeeded" or view.get("exitCode") != 0:
                 print(view.get("error") or "", file=sys.stderr, flush=True)
                 raise SystemExit(f"Azure {label} command ended in {state}")
-            return view.get("output") or ""
+            return logs
         if time.monotonic() >= heartbeat:
             print(f"Azure {label} command: {state}.", flush=True)
             heartbeat = time.monotonic() + 120
@@ -169,14 +172,56 @@ def build(sync):
     feed = load_feed()
     previous = feed[0].get("source_sha256", "") if feed else ""
     options = {"OTA_RUN_ID": RUN, "OTA_SYNC": sync, "OTA_PREVIOUS_SOURCE": previous}
-    variables = " ".join(f"{k}={shlex.quote(v)}" for k, v in options.items())
+    variables = " ".join("--setenv=" + shlex.quote(f"{k}={v}") for k, v in options.items())
     source = (ROOT / "automation" / "build.sh").read_text(encoding="utf-8")
-    wrapper = (
-        "#!/usr/bin/env bash\nset -e\n"
-        f"runuser -u rombuilder -- env HOME=/home/rombuilder {variables} /bin/bash -s <<'RMX_BUILD_SCRIPT'\n"
-        f"{source}\nRMX_BUILD_SCRIPT\n"
-    )
-    logs = guest("build", wrapper, 14400)
+    directory = f"/mnt/android-build/logs/ota/{RUN}"
+    launcher = f"""#!/bin/bash
+set -e
+mountpoint -q /mnt/android-build
+install -d -o rombuilder -g rombuilder {directory}
+cat > {directory}/build.sh <<'RMX_BUILD_SCRIPT'
+{source}
+RMX_BUILD_SCRIPT
+cat > {directory}/runner.sh <<'RMX_RUNNER'
+#!/bin/bash
+cd {directory} || exit 1
+/bin/bash build.sh > launcher.log 2>&1
+code=$?
+printf '%s\\n' "$code" > exit.status.tmp
+mv exit.status.tmp exit.status
+exit "$code"
+RMX_RUNNER
+chmod 0644 {directory}/build.sh {directory}/runner.sh
+systemd-run --unit=rmx1971-ota-{RUN} --uid=rombuilder \\
+    --setenv=HOME=/home/rombuilder {variables} /bin/bash {directory}/runner.sh
+"""
+    guest("launch", launcher, 120)
+    deadline = time.monotonic() + 14400
+    attempt = 0
+    while time.monotonic() < deadline:
+        attempt += 1
+        marker = f"RMX_PROBE={RUN}-{attempt}"
+        probe = f"""#!/bin/bash
+echo '{marker}'
+cd {directory} || exit 1
+if test -s exit.status; then
+    printf 'RMX_BUILD_EXIT='
+    cat exit.status
+    tail -c 2700 launcher.log
+else
+    systemctl is-active rmx1971-ota-{RUN}.service
+    if test -f build.log; then tail -c 1500 build.log; fi
+fi
+"""
+        logs = guest("status", probe, 90, marker=marker)
+        exit_line = next((line for line in logs.splitlines() if line.startswith("RMX_BUILD_EXIT=")), None)
+        if exit_line:
+            if exit_line != "RMX_BUILD_EXIT=0":
+                raise SystemExit("The Azure ROM build failed")
+            break
+        time.sleep(40)
+    else:
+        raise SystemExit("The Azure ROM build exceeded four hours")
     marker = next(line for line in logs.splitlines() if line.startswith("RMX_BUILD_RESULT="))
     data = json.loads(marker.split("=", 1)[1])
     if data.get("skipped"):
@@ -271,14 +316,14 @@ def main():
         build(sys.argv[2])
     elif verb == "stop":
         try:
-            arm("post", ARM + "/deallocate" + API)
-            wait_power("deallocated")
-        finally:
-            for label in ("smoke", "build", "upload"):
+            for label in ("smoke", "launch", "status", "build", "upload"):
                 try:
                     arm("delete", command_url(label))
                 except RuntimeError:
                     pass
+        finally:
+            arm("post", ARM + "/deallocate" + API)
+            wait_power("deallocated")
     else:
         raise SystemExit(f"Unknown operation: {verb}")
 
