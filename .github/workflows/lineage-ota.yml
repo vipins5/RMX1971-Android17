@@ -10,6 +10,9 @@ on:
         type: choice
         options: [build, snapshot, smoke]
         default: build
+      resume_run:
+        description: Optional previous run ID and attempt (ID-attempt) for a snapshot that compiled but could not publish
+        type: string
 
 concurrency:
   group: rmx1971-azure-builder
@@ -45,6 +48,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           OTA_SYNC: ${{ inputs.mode != 'snapshot' }}
+          OTA_RESUME_RUN: ${{ inputs.resume_run }}
         run: python3 automation/ota.py build "$OTA_SYNC"
       - name: Deallocate the Azure builder
         if: always() && steps.start.outputs.owned == 'true'

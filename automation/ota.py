@@ -171,7 +171,11 @@ def load_feed():
 def build(sync):
     feed = load_feed()
     previous = feed[0].get("source_sha256", "") if feed else ""
-    options = {"OTA_RUN_ID": RUN, "OTA_SYNC": sync, "OTA_PREVIOUS_SOURCE": previous}
+    resume = os.environ.get("OTA_RESUME_RUN", "")
+    if resume and (sync != "false" or not re.fullmatch(r"[0-9]+-[0-9]+", resume) or resume == RUN):
+        raise SystemExit("Resume requires snapshot mode and a previous run ID in ID-attempt format")
+    options = {"OTA_RUN_ID": RUN, "OTA_SYNC": sync, "OTA_PREVIOUS_SOURCE": previous,
+               "OTA_RESUME_RUN": resume}
     variables = " ".join("--setenv=" + shlex.quote(f"{k}={v}") for k, v in options.items())
     source = (ROOT / "automation" / "build.sh").read_text(encoding="utf-8")
     directory = f"/mnt/android-build/logs/ota/{RUN}"

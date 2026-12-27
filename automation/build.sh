@@ -6,6 +6,7 @@ serial="${OTA_RUN_ID:?missing build ID}"
 [[ "$serial" =~ ^[0-9]+-[0-9]+$ ]]
 [[ "${OTA_SYNC:?missing sync setting}" =~ ^(true|false)$ ]]
 [[ "${OTA_PREVIOUS_SOURCE:-}" =~ ^([a-f0-9]{64})?$ ]]
+[[ "${OTA_RESUME_RUN:-}" =~ ^([0-9]+-[0-9]+)?$ ]]
 [[ $(id -un) == rombuilder ]]
 mountpoint -q "$base"
 cd "$base/lineage-24.0"
@@ -19,6 +20,22 @@ exec 3>&1
 exec >"$log" 2>&1
 trap 'code=$?; if ((code)); then tail -c 2900 "$log" >&3; fi' EXIT
 export GIT_TERMINAL_PROMPT=0 LC_ALL=C
+
+# Verify the existing signing identity. Keys stay on the VM.
+expected_cert=0d8b6336ddcbf3a2befd4bb3f3ab28a411e1358b7ffc58793cf0d9199e08236b
+test -s .android-certs/releasekey.pk8
+fingerprint=$(openssl x509 -in .android-certs/releasekey.x509.pem -outform DER | sha256sum)
+[[ "${fingerprint%% *}" == "$expected_cert" ]]
+
+if [[ -n "${OTA_RESUME_RUN:-}" ]]; then
+    [[ "$OTA_SYNC" == false && "$OTA_RESUME_RUN" != "$serial" ]]
+    compiled="$base/logs/ota/$OTA_RESUME_RUN"
+    source_hash=$(cat "$compiled/source.sha256")
+    [[ "$source_hash" =~ ^[a-f0-9]{64}$ ]]
+    grep -q '#### build completed successfully' "$compiled/build.log"
+    printf 'Validating the signed OTA from run %s.\n' "$OTA_RESUME_RUN"
+else
+compiled="$result"
 printf 'Preparing the RMX1971 checkout (%s sync).\n' "$OTA_SYNC"
 
 # Keep every local device fix and leave conflicted stashes recoverable.
@@ -104,12 +121,6 @@ if [[ "$OTA_SYNC" == true && "$source_hash" == "${OTA_PREVIOUS_SOURCE:-}" ]]; th
     exit 0
 fi
 
-# Verify the existing signing identity before building. Keys stay on the VM.
-expected_cert=0d8b6336ddcbf3a2befd4bb3f3ab28a411e1358b7ffc58793cf0d9199e08236b
-test -s .android-certs/releasekey.pk8
-fingerprint=$(openssl x509 -in .android-certs/releasekey.x509.pem -outform DER | sha256sum)
-[[ "${fingerprint%% *}" == "$expected_cert" ]]
-
 touch "$result/build-start"
 printf 'Compiling the signed RMX1971 OTA.\n'
 set +eu
@@ -119,14 +130,25 @@ set -e
 ((setup_status == 0))
 breakfast RMX1971 userdebug
 m -j8 bacon
-mapfile -d '' zips < <(find out/target/product/RMX1971 -maxdepth 1 -type f \
-    -name 'lineage-24.0-*-UNOFFICIAL-RMX1971.zip' -newer "$result/build-start" -print0)
-[[ "${#zips[@]}" -eq 1 ]]
+fi
+
+# Older named ZIPs can be hard links to the latest OTA and share its mtime.
+mapfile -t zips < <(sed -nE 's@.*Package Complete: (out/target/product/RMX1971/lineage-24\.0-[0-9]{8}-UNOFFICIAL-RMX1971\.zip).*@\1@p' \
+    "$compiled/build.log" | sort -u)
+if [[ "${#zips[@]}" -ne 1 || ! -s "${zips[0]}" || ! "${zips[0]}" -nt "$compiled/build-start" ]]; then
+    printf 'The build log did not identify a fresh RMX1971 OTA ZIP.\n' >&2
+    exit 1
+fi
 rom="${zips[0]}"
-grep -r -l -F 'lineage.updater.uri=https://raw.githubusercontent.com/vipins5/RMX1971-Android17/main/ota/RMX1971.json' \
-    --include=build.prop out/target/product/RMX1971/system/product \
-    out/target/product/RMX1971/product 2>/dev/null >"$result/updater-properties" \
-    || test -s "$result/updater-properties"
+if [[ -n "${OTA_RESUME_RUN:-}" ]] && ! cmp --silent -- "$rom" out/target/product/RMX1971/lineage_RMX1971-ota.zip; then
+    printf 'The requested ZIP does not match the current build output.\n' >&2
+    exit 1
+fi
+if ! grep -Fqx 'lineage.updater.uri=https://raw.githubusercontent.com/vipins5/RMX1971-Android17/main/ota/RMX1971.json' \
+    out/target/product/RMX1971/system/product/etc/build.prop; then
+    printf 'The product build properties are missing the RMX1971 OTA feed.\n' >&2
+    exit 1
+fi
 cp --reflink=auto "$rom" "$result/"
 rom="$result/$(basename "$rom")"
 python3 - "$rom" "$source_hash" "$expected_cert" >"$result/result.json" <<'PY'
