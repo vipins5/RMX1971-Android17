@@ -26,21 +26,25 @@ import hashlib
 import pathlib
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 
 def output(args, cwd=None):
     return subprocess.check_output(args, cwd=cwd)
 
 
-paths = output(["repo", "list", "-p"]).decode().splitlines()
-dirty = []
-for path in paths:
+def is_dirty(path):
     if output(["git", "diff", "--name-only", "--diff-filter=U"], path):
         raise SystemExit(f"Resolve the outstanding Git conflict in {path} before syncing")
-    if output(["git", "status", "--porcelain", "--untracked-files=normal"], path):
-        dirty.append(path)
+    if output(["git", "--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"], path):
+        return path
+    return None
 
+dirty = ["device/realme/RMX1971"]
 if sys.argv[1] == "true":
+    paths = output(["repo", "list", "-p"]).decode().splitlines()
+    with ThreadPoolExecutor(max_workers=8) as workers:
+        dirty = [path for path in workers.map(is_dirty, paths) if path]
     stashes = []
     try:
         for path in dirty:
@@ -61,6 +65,8 @@ if sys.argv[1] == "true":
                 subprocess.run(["git", "stash", "drop", "stash@{0}"], cwd=path, check=True)
         if failures:
             raise SystemExit("Local changes need review after sync; stash retained: " + ", ".join(failures))
+else:
+    is_dirty(dirty[0])
 
 config = pathlib.Path("device/realme/RMX1971/device.mk")
 uri = "https://raw.githubusercontent.com/vipins5/RMX1971-Android17/main/ota/RMX1971.json"
