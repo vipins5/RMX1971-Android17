@@ -1,1 +1,19 @@
-[]
+[
+  {
+    "datetime": 1798338443,
+    "files": [
+      {
+        "filename": "lineage-24.0-20261227-UNOFFICIAL-RMX1971.zip",
+        "os_patch_level": "2026-11-01",
+        "os_sdk_level": 37,
+        "ota_property_files": "metadata:69:337,metadata.pb:474:230",
+        "sha256": "b08160c3d27c50090ff50d39176916a644c1d07b1e2f4e591c66385916dba2a8",
+        "size": 1482606534,
+        "url": "https://github.com/vipins5/RMX1971-Android17/releases/download/untagged-ad92eda1ddc9244a0f47/lineage-24.0-20261227-UNOFFICIAL-RMX1971.zip"
+      }
+    ],
+    "type": "UNOFFICIAL",
+    "version": "24.0",
+    "source_sha256": "0d9b371eae32353888624c626689c2daeb7114d7915a468274b7b0a0c0d9e013"
+  }
+]
