@@ -265,6 +265,11 @@ fi
     if "SHA256SUMS.txt" not in by_name:
         raise SystemExit("GitHub did not confirm the checksum asset")
     release = github("PATCH", f"/repos/{REPO}/releases/{release_id}", {"draft": False})
+    public_assets = github("GET", f"/repos/{REPO}/releases/{release_id}/assets")
+    public_rom = next(item for item in public_assets if item["id"] == rom["id"])
+    download_url = f"https://github.com/{REPO}/releases/download/{tag}/{filename}"
+    if release["draft"] or public_rom["browser_download_url"] != download_url:
+        raise SystemExit("GitHub did not confirm the public ROM download URL")
     print(release["html_url"], flush=True)
 
     entry = {
@@ -276,7 +281,7 @@ fi
             "ota_property_files": data["property_files"],
             "sha256": data["sha256"],
             "size": data["size"],
-            "url": rom["browser_download_url"],
+            "url": download_url,
         }],
         "type": "UNOFFICIAL",
         "version": "24.0",
