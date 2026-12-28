@@ -164,7 +164,7 @@ if [[ "${OTA_USB_TEST:-false}" == true ]]; then
     printf 'RMX_BUILD_RESULT=%s\n' "$(cat "$result/result.json")" >&3
     exit 0
 fi
-SOONG_NINJA=ninja m -j8 bacon
+m -j8 bacon
 vendor=out/target/product/RMX1971/vendor
 test -s "$vendor/bin/hw/android.hardware.sensors@2.0-service.multihal.RMX1971"
 grep -Fq 'android.hardware.sensors@2.0-service.multihal.RMX1971' \
