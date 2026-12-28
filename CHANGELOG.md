@@ -1,5 +1,11 @@
 # RMX1971 changelog
 
+## 2026-12-28 · LineageOS 24.0 USB OTA
+
+- Restores the OEM USB 2.0 configuration in all six RMX1971 device trees. On the test phone, Windows detected File Transfer and wired ADB at 480 Mbps. A 1 MiB file transferred in both directions over ADB with matching SHA-256 checksums.
+- Packages the tested boot image and standalone F.06 LineageOS Recovery with the retained December 27 Android files. The full OTA passed Android's compatibility check and uses the same signing certificate as the December 27 OTA. The Android security patch level is `2026-11-01`.
+- The patched boot image was tested on the phone with the December 27 system. Installation of the full December 28 ZIP on a phone is still pending. [December 28 OTA release](https://github.com/vipins5/RMX1971-Android17/releases/tag/ota-20261228-52382780570-1)
+
 ## Device checks and upstream fixes under review
 
 - **Battery percentage.** LineageOS hides the number by default. To show it, open **Settings → System → Status bar → Battery percentage** and choose **Next to the icon**. The test RMX1971 reported a changing battery level, and the selected display preference was saved. [LineageOS status bar settings](https://github.com/LineageOS/android_packages_apps_LineageParts/blob/lineage-24.0/res/xml/status_bar_settings.xml)
