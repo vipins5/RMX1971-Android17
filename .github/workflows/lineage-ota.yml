@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Sync and build, build the current checkout, build a USB test draft, or test VM start and shutdown
+        description: Sync and build, build the current checkout, build a USB test boot image, or test VM start and shutdown
         type: choice
         options: [build, snapshot, usb-test, smoke]
         default: build

@@ -136,34 +136,32 @@ fi
 
 touch "$result/build-start"
 if [[ "${OTA_USB_TEST:-false}" == true ]]; then
-    git -C "$kernel" diff --quiet HEAD -- drivers/usb/dwc3/gadget.c
+    git -C "$kernel" diff --quiet HEAD -- arch/arm64/boot/dts/qcom/sdm845-670-usb-common.dtsi
     git -C "$kernel" apply "$result/usb-test.patch"
     kernel_patched=true
     source_hash=$(printf '%s\n%s\n' "$source_hash" "$(sha256sum "$result/usb-test.patch" | cut -d' ' -f1)" |
         sha256sum | cut -d' ' -f1)
-    printf 'Compiling with the DWC3 USB2 endpoint patch.\n'
+    printf 'Compiling with the RMX1971 OEM USB 2.0 device tree settings.\n'
+else
+    printf 'Compiling the signed RMX1971 OTA.\n'
 fi
-printf 'Compiling the signed RMX1971 OTA.\n'
 set +eu
 source build/envsetup.sh
 setup_status=$?
 set -e
 ((setup_status == 0))
 breakfast RMX1971 userdebug
-m -j8 bacon
 if [[ "${OTA_USB_TEST:-false}" == true ]]; then
-    object=out/target/product/RMX1971/obj/KERNEL_OBJ/drivers/usb/dwc3/gadget.o
-    if [[ ! "$object" -nt "$result/build-start" ]]; then
-        printf 'The patched DWC3 driver was not recompiled.\n' >&2
-        exit 1
-    fi
-    vendor=out/target/product/RMX1971/vendor
-    test -s "$vendor/bin/hw/android.hardware.sensors@2.0-service.multihal.RMX1971"
-    grep -Fq 'android.hardware.sensors@2.0-service.multihal.RMX1971' \
-        "$vendor/etc/init/android.hardware.sensors@2.0-service-multihal-RMX1971.rc"
-    test -s "$vendor/etc/vintf/manifest/android.hardware.sensors@2.0-multihal-RMX1971.xml"
-    printf 'Verified the RMX1971 sensor HAL, init service and VINTF manifest.\n'
+    m -j8 bootimage
+    boot=out/target/product/RMX1971/boot.img
+    [[ "$boot" -nt "$result/build-start" ]]
+    cp --reflink=auto "$boot" "$result/boot.img"
+    python3 "$result/verify-usb2-boot.py" "$result/boot.img" "$source_hash" >"$result/result.json"
+    (cd "$result"; sha256sum boot.img > SHA256SUMS.txt)
+    printf 'RMX_BUILD_RESULT=%s\n' "$(cat "$result/result.json")" >&3
+    exit 0
 fi
+m -j8 bacon
 fi
 
 # Older named ZIPs can be hard links to the latest OTA and share its mtime.
@@ -185,19 +183,16 @@ if ! grep -Fqx 'lineage.updater.uri=https://raw.githubusercontent.com/vipins5/RM
 fi
 cp --reflink=auto "$rom" "$result/"
 rom="$result/$(basename "$rom")"
-python3 - "$rom" "$source_hash" "$expected_cert" "${OTA_USB_TEST:-false}" >"$result/result.json" <<'PY'
-import gzip
+python3 - "$rom" "$source_hash" "$expected_cert" >"$result/result.json" <<'PY'
 import hashlib
 import json
 import pathlib
 import re
 import ssl
-import struct
 import sys
 import zipfile
 
 rom = pathlib.Path(sys.argv[1])
-extra = {}
 with zipfile.ZipFile(rom) as archive:
     bad_file = archive.testzip()
     if bad_file:
@@ -209,23 +204,6 @@ with zipfile.ZipFile(rom) as archive:
         certificate = ssl.PEM_cert_to_DER_cert(certificate.decode())
     if hashlib.sha256(certificate).hexdigest() != sys.argv[3]:
         raise SystemExit("The OTA certificate does not match the installed ROM")
-    if sys.argv[4] == "true":
-        boot = archive.read("boot.img")
-        if len(boot) != 64 * 1024 * 1024 or not boot.startswith(b"ANDROID!") or boot[-64:-60] != b"AVBf":
-            raise SystemExit("Unexpected RMX1971 test boot image")
-        recovery = archive.read("recovery.img")
-        if not recovery.startswith(b"ANDROID!"):
-            raise SystemExit("Unexpected RMX1971 recovery image")
-        kernel_size, _, ramdisk_size = struct.unpack_from("<3I", recovery, 8)
-        page_size, header_version = struct.unpack_from("<2I", recovery, 36)
-        if page_size != 4096 or header_version != 1:
-            raise SystemExit("Unexpected RMX1971 recovery header")
-        start = page_size + (kernel_size + page_size - 1) // page_size * page_size
-        ramdisk = gzip.decompress(recovery[start:start + ramdisk_size])
-        if not all(marker in ramdisk for marker in (b"ro.boot.prjname\0", b"ro.device.latest_fw\0", b"19691\0")):
-            raise SystemExit("The bundled recovery lacks the F.06 firmware detection markers")
-        (rom.parent / "boot.img").write_bytes(boot)
-        extra.update(boot_sha256=hashlib.sha256(boot).hexdigest(), boot_size=len(boot))
 
 if (metadata.get("ota-type") != "BLOCK" or metadata.get("post-sdk-level") != "37"
         or "RMX1971" not in metadata.get("pre-device", "").split(",")
@@ -239,11 +217,10 @@ print(json.dumps(dict(filename=rom.name, size=rom.stat().st_size, sha256=digest,
                       datetime=int(metadata["post-timestamp"]), sdk=37,
                       patch_level=metadata["post-security-patch-level"],
                       property_files=metadata.get("ota-property-files", "").strip(),
-                      source_sha256=sys.argv[2], **extra), separators=(",", ":")))
+                      source_sha256=sys.argv[2]), separators=(",", ":")))
 PY
 (
     cd "$result"
     sha256sum "$(basename "$rom")"
-    if [[ "${OTA_USB_TEST:-false}" == true ]]; then sha256sum boot.img; fi
 ) >"$result/SHA256SUMS.txt"
 printf 'RMX_BUILD_RESULT=%s\n' "$(cat "$result/result.json")" >&3

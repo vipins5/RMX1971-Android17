@@ -184,10 +184,14 @@ def build(sync):
     directory = f"/mnt/android-build/logs/ota/{RUN}"
     patch_setup = ""
     if usb_test:
-        patch = (ROOT / "patches" / "dwc3-usb2-endpoint-lpm.patch").read_text(encoding="utf-8")
+        patch = (ROOT / "patches" / "rmx1971-usb2-device-tree.patch").read_text(encoding="utf-8")
+        verify = (ROOT / "automation" / "verify-usb2-boot.py").read_text(encoding="utf-8")
         patch_setup = f"""cat > {directory}/usb-test.patch <<'RMX_USB_PATCH'
 {patch}
 RMX_USB_PATCH
+cat > {directory}/verify-usb2-boot.py <<'RMX_USB_VERIFY'
+{verify}
+RMX_USB_VERIFY
 """
     launcher = f"""#!/bin/bash
 set -e
@@ -242,19 +246,21 @@ fi
         print("Sources match the latest published build. No new release is needed.", flush=True)
         return
     filename = data["filename"]
-    if not re.fullmatch(r"lineage-24\.0-\d{8}-UNOFFICIAL-RMX1971\.zip", filename):
+    if usb_test and filename != "boot.img":
+        raise SystemExit("Unexpected USB test asset")
+    if not usb_test and not re.fullmatch(r"lineage-24\.0-\d{8}-UNOFFICIAL-RMX1971\.zip", filename):
         raise SystemExit("Unexpected ROM filename")
-    if feed and data["datetime"] <= feed[0]["datetime"]:
+    if not usb_test and feed and data["datetime"] <= feed[0]["datetime"]:
         raise SystemExit("The build is not newer than the advertised release")
-    if data["datetime"] <= 1798174179:
+    if not usb_test and data["datetime"] <= 1798174179:
         raise SystemExit("The build is not newer than the installed RMX1971 release")
     date = datetime.datetime.fromtimestamp(data["datetime"], datetime.timezone.utc).date()
     if usb_test:
-        tag = f"usb-test-{date:%Y%m%d}-{RUN}"
+        tag = f"usb-board-test-{date:%Y%m%d}-{RUN}"
         name = f"Realme 5 Pro (RMX1971) · USB kernel test · {date}"
         body = (
-            "Hardware test build for the DWC3 USB2 endpoint timeout. "
-            "This draft is excluded from the OTA feed pending wired ADB verification."
+            "Boot image for testing the RMX1971 OEM USB 2.0 device tree settings. "
+            "This draft is excluded from the OTA feed."
         )
     else:
         tag = f"ota-{date:%Y%m%d}-{RUN}"
@@ -285,13 +291,10 @@ fi
     by_name = {item["name"]: item for item in assets if item["state"] == "uploaded"}
     rom = by_name.get(filename, {})
     if rom.get("digest") != "sha256:" + data["sha256"] or rom.get("size") != data["size"]:
-        raise SystemExit("GitHub's ROM digest or size did not match the VM build")
+        raise SystemExit("GitHub's asset digest or size did not match the VM build")
     if "SHA256SUMS.txt" not in by_name:
         raise SystemExit("GitHub did not confirm the checksum asset")
     if usb_test:
-        boot = by_name.get("boot.img", {})
-        if boot.get("digest") != "sha256:" + data["boot_sha256"] or boot.get("size") != data["boot_size"]:
-            raise SystemExit("GitHub did not confirm the test boot image")
         print(f"USB test draft {tag}: {release['html_url']}", flush=True)
         return
     release = github("PATCH", f"/repos/{REPO}/releases/{release_id}", {"draft": False})
