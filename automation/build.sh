@@ -20,11 +20,12 @@ log="$result/build.log"
 exec 3>&1
 exec >"$log" 2>&1
 kernel="$base/lineage-24.0/kernel/realme/sdm710"
+board_patch="$result/usb-board.patch"
 kernel_patched=false
 finish() {
     local code=$?
-    if "$kernel_patched" && ! git -C "$kernel" apply --reverse "$result/usb-test.patch"; then
-        printf 'Could not restore the kernel source after the USB test build.\n' >&2
+    if "$kernel_patched" && ! git -C "$kernel" apply --reverse "$board_patch"; then
+        printf 'Could not restore the kernel source after the build.\n' >&2
         code=1
     fi
     if ((code)); then tail -c 2900 "$log" >&3; fi
@@ -42,7 +43,7 @@ fingerprint=$(openssl x509 -in .android-certs/releasekey.x509.pem -outform DER |
 if [[ -n "${OTA_RESUME_RUN:-}" ]]; then
     [[ "$OTA_SYNC" == false && "$OTA_RESUME_RUN" != "$serial" ]]
     compiled="$base/logs/ota/$OTA_RESUME_RUN"
-    test ! -e "$compiled/usb-test.patch"
+    test ! -e "$compiled/usb-test.patch" && test ! -e "$compiled/boot-only"
     source_hash=$(cat "$compiled/source.sha256")
     [[ "$source_hash" =~ ^[a-f0-9]{64}$ ]]
     grep -q '#### build completed successfully' "$compiled/build.log"
@@ -128,26 +129,24 @@ for name in sorted(set(dirty) | {str(config.parent)}):
                 digest.update(hashlib.file_digest(handle, "sha256").digest())
 pathlib.Path(sys.argv[2]).write_text(digest.hexdigest() + "\n")
 PY
-source_hash=$(cat "$result/source.sha256")
+source_hash=$(printf '%s\n%s\n' "$(cat "$result/source.sha256")" "$(sha256sum "$board_patch" | cut -d' ' -f1)" |
+    sha256sum | cut -d' ' -f1)
+printf '%s\n' "$source_hash" >"$result/source.sha256"
 if [[ "$OTA_SYNC" == true && "$source_hash" == "${OTA_PREVIOUS_SOURCE:-}" ]]; then
     printf 'RMX_BUILD_RESULT={"skipped":true}\n' >&3
     exit 0
 fi
 
 touch "$result/build-start"
-if [[ "${OTA_USB_TEST:-false}" == true ]]; then
-    git -C "$kernel" diff --quiet HEAD -- \
-        arch/arm64/boot/dts/{18041,18097,18621,19601,19651,qcom}/sdm845-670-usb-common.dtsi
-    git -C "$kernel" apply "$result/usb-test.patch"
+git -C "$kernel" diff --quiet HEAD -- \
+    arch/arm64/boot/dts/{18041,18097,18621,19601,19651,qcom}/sdm845-670-usb-common.dtsi
+if ! git -C "$kernel" apply --reverse --check "$board_patch" 2>/dev/null; then
+    git -C "$kernel" apply "$board_patch"
     kernel_patched=true
     kernel_config=out/target/product/RMX1971/obj/KERNEL_OBJ/.config
     if [[ -f "$kernel_config" ]]; then touch "$kernel_config"; fi
-    source_hash=$(printf '%s\n%s\n' "$source_hash" "$(sha256sum "$result/usb-test.patch" | cut -d' ' -f1)" |
-        sha256sum | cut -d' ' -f1)
-    printf 'Compiling with the RMX1971 OEM USB 2.0 device tree settings.\n'
-else
-    printf 'Compiling the signed RMX1971 OTA.\n'
 fi
+printf 'Compiling with the RMX1971 OEM USB 2.0 device tree settings.\n'
 set +eu
 source build/envsetup.sh
 setup_status=$?
@@ -155,6 +154,7 @@ set -e
 ((setup_status == 0))
 breakfast RMX1971 userdebug
 if [[ "${OTA_USB_TEST:-false}" == true ]]; then
+    touch "$result/boot-only"
     SOONG_NINJA=ninja m -j8 bootimage
     boot=out/target/product/RMX1971/boot.img
     [[ "$boot" -nt "$result/build-start" ]]
@@ -164,7 +164,12 @@ if [[ "${OTA_USB_TEST:-false}" == true ]]; then
     printf 'RMX_BUILD_RESULT=%s\n' "$(cat "$result/result.json")" >&3
     exit 0
 fi
-m -j8 bacon
+SOONG_NINJA=ninja m -j8 bacon
+vendor=out/target/product/RMX1971/vendor
+test -s "$vendor/bin/hw/android.hardware.sensors@2.0-service.multihal.RMX1971"
+grep -Fq 'android.hardware.sensors@2.0-service.multihal.RMX1971' \
+    "$vendor/etc/init/android.hardware.sensors@2.0-service-multihal-RMX1971.rc"
+test -s "$vendor/etc/vintf/manifest/android.hardware.sensors@2.0-multihal-RMX1971.xml"
 fi
 
 # Older named ZIPs can be hard links to the latest OTA and share its mtime.
@@ -186,12 +191,15 @@ if ! grep -Fqx 'lineage.updater.uri=https://raw.githubusercontent.com/vipins5/RM
 fi
 cp --reflink=auto "$rom" "$result/"
 rom="$result/$(basename "$rom")"
-python3 - "$rom" "$source_hash" "$expected_cert" >"$result/result.json" <<'PY'
+python3 - "$rom" "$source_hash" "$expected_cert" "$result/verify-usb2-boot.py" >"$result/result.json" <<'PY'
+import gzip
 import hashlib
 import json
 import pathlib
 import re
+import runpy
 import ssl
+import struct
 import sys
 import zipfile
 
@@ -207,6 +215,19 @@ with zipfile.ZipFile(rom) as archive:
         certificate = ssl.PEM_cert_to_DER_cert(certificate.decode())
     if hashlib.sha256(certificate).hexdigest() != sys.argv[3]:
         raise SystemExit("The OTA certificate does not match the installed ROM")
+    verify_boot = runpy.run_path(sys.argv[4])["verify_boot"]
+    verify_boot(archive.read("boot.img"))
+    recovery = archive.read("recovery.img")
+    if not recovery.startswith(b"ANDROID!"):
+        raise SystemExit("Unexpected RMX1971 recovery image")
+    kernel_size, _, ramdisk_size = struct.unpack_from("<3I", recovery, 8)
+    page_size, header_version = struct.unpack_from("<2I", recovery, 36)
+    if page_size != 4096 or header_version != 1:
+        raise SystemExit("Unexpected RMX1971 recovery header")
+    start = page_size + (kernel_size + page_size - 1) // page_size * page_size
+    ramdisk = gzip.decompress(recovery[start:start + ramdisk_size])
+    if not all(marker in ramdisk for marker in (b"ro.boot.prjname\0", b"ro.device.latest_fw\0", b"19691\0")):
+        raise SystemExit("The bundled recovery lacks the F.06 firmware detection markers")
 
 if (metadata.get("ota-type") != "BLOCK" or metadata.get("post-sdk-level") != "37"
         or "RMX1971" not in metadata.get("pre-device", "").split(",")

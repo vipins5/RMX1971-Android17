@@ -49,32 +49,37 @@ def verify_tree(tree, offset, strings, structure_size, index):
                          f"SuperSpeed PHY={status!r}, USB PHY handles={phy.hex()}, dummy PHY={nop!r}")
 
 
-image = pathlib.Path(sys.argv[1])
-boot = image.read_bytes()
-if len(boot) != 64 * 1024 * 1024 or not boot.startswith(b"ANDROID!") or boot[-64:-60] != b"AVBf":
-    raise SystemExit("Unexpected RMX1971 boot image")
-kernel_size, = struct.unpack_from("<I", boot, 8)
-page, version = struct.unpack_from("<II", boot, 36)
-if (page, version) != (4096, 1):
-    raise SystemExit("Unexpected RMX1971 boot header")
-kernel = zlib.decompressobj(31)
-kernel.decompress(boot[page:page + kernel_size])
-if not kernel.eof:
-    raise SystemExit("Incomplete compressed kernel")
+def verify_boot(boot):
+    if len(boot) != 64 * 1024 * 1024 or not boot.startswith(b"ANDROID!") or boot[-64:-60] != b"AVBf":
+        raise ValueError("Unexpected RMX1971 boot image")
+    kernel_size, = struct.unpack_from("<I", boot, 8)
+    page, version = struct.unpack_from("<II", boot, 36)
+    if (page, version) != (4096, 1):
+        raise ValueError("Unexpected RMX1971 boot header")
+    kernel = zlib.decompressobj(31)
+    kernel.decompress(boot[page:page + kernel_size])
+    if not kernel.eof:
+        raise ValueError("Incomplete compressed kernel")
 
-dtbs = kernel.unused_data
-position = 0
-trees = 0
-while (start := dtbs.find(b"\xd0\x0d\xfe\xed", position)) >= 0:
-    _, size, structure, strings, _, _, _, _, _, structure_size = struct.unpack_from(">10I", dtbs, start)
-    if size > len(dtbs) - start or structure + structure_size > size or strings >= size:
-        raise SystemExit("Invalid appended device tree size")
-    verify_tree(dtbs[start:start + size], structure, strings, structure_size, trees)
-    trees += 1
-    position = start + size
-if not trees:
-    raise SystemExit("No device trees found in the compiled kernel")
+    dtbs = kernel.unused_data
+    position = 0
+    trees = 0
+    while (start := dtbs.find(b"\xd0\x0d\xfe\xed", position)) >= 0:
+        _, size, structure, strings, _, _, _, _, _, structure_size = struct.unpack_from(">10I", dtbs, start)
+        if size > len(dtbs) - start or structure + structure_size > size or strings >= size:
+            raise ValueError("Invalid appended device tree size")
+        verify_tree(dtbs[start:start + size], structure, strings, structure_size, trees)
+        trees += 1
+        position = start + size
+    if not trees:
+        raise ValueError("No device trees found in the compiled kernel")
+    return trees
 
-print(json.dumps(dict(filename=image.name, size=len(boot), sha256=hashlib.sha256(boot).hexdigest(),
-                      datetime=int(time.time()), source_sha256=sys.argv[2], usb2_trees=trees),
-                 separators=(",", ":")))
+
+if __name__ == "__main__":
+    image = pathlib.Path(sys.argv[1])
+    boot = image.read_bytes()
+    trees = verify_boot(boot)
+    print(json.dumps(dict(filename=image.name, size=len(boot), sha256=hashlib.sha256(boot).hexdigest(),
+                          datetime=int(time.time()), source_sha256=sys.argv[2], usb2_trees=trees),
+                     separators=(",", ":")))

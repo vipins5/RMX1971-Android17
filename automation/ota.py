@@ -182,11 +182,9 @@ def build(sync):
     variables = " ".join("--setenv=" + shlex.quote(f"{k}={v}") for k, v in options.items())
     source = (ROOT / "automation" / "build.sh").read_text(encoding="utf-8")
     directory = f"/mnt/android-build/logs/ota/{RUN}"
-    patch_setup = ""
-    if usb_test:
-        patch = (ROOT / "patches" / "rmx1971-usb2-device-tree.patch").read_text(encoding="utf-8")
-        verify = (ROOT / "automation" / "verify-usb2-boot.py").read_text(encoding="utf-8")
-        patch_setup = f"""cat > {directory}/usb-test.patch <<'RMX_USB_PATCH'
+    patch = (ROOT / "patches" / "rmx1971-usb2-device-tree.patch").read_text(encoding="utf-8")
+    verify = (ROOT / "automation" / "verify-usb2-boot.py").read_text(encoding="utf-8")
+    patch_setup = f"""cat > {directory}/usb-board.patch <<'RMX_USB_PATCH'
 {patch}
 RMX_USB_PATCH
 cat > {directory}/verify-usb2-boot.py <<'RMX_USB_VERIFY'
@@ -268,6 +266,10 @@ fi
         body = (
             "Unofficial LineageOS 24.0 (Android 17) for the Realme 5 Pro (RMX1971).\n\n"
             f"Android security patch level is {data['patch_level']}.\n\n"
+            "## Changes\n\n"
+            "Restores the OEM USB 2.0 configuration for RMX1971. The patched kernel was tested "
+            "on an RMX1971 that selects overlay 48. Windows recognized File Transfer and a wired "
+            "ADB shell connected at 480 Mbps.\n\n"
             "## Installation\n\n"
             "Use **Settings → System → Updater** on a build already enrolled in this project's OTA feed. "
             "For a manual installation on Realme UI 2.0 F.06, use the standalone LineageOS Recovery from "
