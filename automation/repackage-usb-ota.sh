@@ -37,7 +37,9 @@ root = pathlib.Path(sys.argv[1])
 timestamp, version, updater_uri = sys.argv[2:]
 date = datetime.datetime.fromtimestamp(int(timestamp), datetime.timezone.utc)
 build_date = date.strftime("%a %b %e %H:%M:%S UTC %Y")
+display_version = version.replace("24.0-", "24-", 1)
 found_version = False
+found_display_version = False
 found_feed = False
 for partition in ("SYSTEM", "PRODUCT", "SYSTEM_EXT"):
     for properties in (root / partition).rglob("build.prop"):
@@ -53,11 +55,14 @@ for partition in ("SYSTEM", "PRODUCT", "SYSTEM_EXT"):
         updated, count = re.subn(r"(?m)^ro\.lineage\.version=24\.0-\d{8}-UNOFFICIAL-RMX1971$",
                                  f"ro.lineage.version={version}", updated)
         found_version |= count > 0
+        updated, count = re.subn(r"(?m)^ro\.lineage\.display\.version=24-\d{8}-UNOFFICIAL-RMX1971$",
+                                 f"ro.lineage.display.version={display_version}", updated)
+        found_display_version |= count > 0
         found_feed |= f"lineage.updater.uri={updater_uri}" in updated.splitlines()
         if updated != original:
             properties.write_text(updated)
 
-if not found_version or not found_feed:
+if not found_version or not found_display_version or not found_feed:
     raise SystemExit("The target files lack the expected RMX1971 version or update feed")
 system = (root / "SYSTEM/build.prop").read_text().splitlines()
 if f"ro.build.date.utc={timestamp}" not in system:
