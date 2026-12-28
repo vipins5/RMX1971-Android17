@@ -137,7 +137,7 @@ fi
 touch "$result/build-start"
 if [[ "${OTA_USB_TEST:-false}" == true ]]; then
     git -C "$kernel" diff --quiet HEAD -- \
-        arch/arm64/boot/dts/{18097,qcom}/sdm845-670-usb-common.dtsi
+        arch/arm64/boot/dts/{18041,18097,18621,19601,19651,qcom}/sdm845-670-usb-common.dtsi
     git -C "$kernel" apply "$result/usb-test.patch"
     kernel_patched=true
     kernel_config=out/target/product/RMX1971/obj/KERNEL_OBJ/.config
