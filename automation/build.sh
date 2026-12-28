@@ -136,9 +136,12 @@ fi
 
 touch "$result/build-start"
 if [[ "${OTA_USB_TEST:-false}" == true ]]; then
-    git -C "$kernel" diff --quiet HEAD -- arch/arm64/boot/dts/qcom/sdm845-670-usb-common.dtsi
+    git -C "$kernel" diff --quiet HEAD -- \
+        arch/arm64/boot/dts/{18097,qcom}/sdm845-670-usb-common.dtsi
     git -C "$kernel" apply "$result/usb-test.patch"
     kernel_patched=true
+    kernel_config=out/target/product/RMX1971/obj/KERNEL_OBJ/.config
+    if [[ -f "$kernel_config" ]]; then touch "$kernel_config"; fi
     source_hash=$(printf '%s\n%s\n' "$source_hash" "$(sha256sum "$result/usb-test.patch" | cut -d' ' -f1)" |
         sha256sum | cut -d' ' -f1)
     printf 'Compiling with the RMX1971 OEM USB 2.0 device tree settings.\n'
@@ -152,7 +155,7 @@ set -e
 ((setup_status == 0))
 breakfast RMX1971 userdebug
 if [[ "${OTA_USB_TEST:-false}" == true ]]; then
-    m -j8 bootimage
+    SOONG_NINJA=ninja m -j8 bootimage
     boot=out/target/product/RMX1971/boot.img
     [[ "$boot" -nt "$result/build-start" ]]
     cp --reflink=auto "$boot" "$result/boot.img"

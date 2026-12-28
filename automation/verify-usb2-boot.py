@@ -9,9 +9,9 @@ import time
 import zlib
 
 
-def verify_tree(tree, offset, strings, structure_size):
+def verify_tree(tree, offset, strings, structure_size, index):
     nodes = []
-    found = set()
+    relevant = {}
     end = offset + structure_size
     while offset < end:
         token, = struct.unpack_from(">I", tree, offset)
@@ -29,17 +29,24 @@ def verify_tree(tree, offset, strings, structure_size):
             offset = (offset + size + 3) & ~3
             start = strings + name_offset
             name = tree[start:tree.index(0, start)]
-            if (nodes[-1], name, value) in {
-                (b"dwc3@a600000", b"maximum-speed", b"high-speed\0"),
-                (b"ssphy@88e8000", b"status", b"disabled\0"),
+            if (nodes[-1], name) in {
+                (b"dwc3@a600000", b"maximum-speed"),
+                (b"dwc3@a600000", b"usb-phy"),
+                (b"ssphy@88e8000", b"status"),
+                (b"usb_nop_phy", b"phandle"),
             }:
-                found.add(nodes[-1])
+                relevant[nodes[-1], name] = value
         elif token == 9:  # FDT_END
             break
         elif token != 4:  # FDT_NOP
             raise ValueError(f"Invalid device tree token {token}")
-    if found != {b"dwc3@a600000", b"ssphy@88e8000"}:
-        raise ValueError("The compiled device tree lacks the OEM USB2 settings")
+    speed = relevant.get((b"dwc3@a600000", b"maximum-speed"))
+    status = relevant.get((b"ssphy@88e8000", b"status"))
+    phy = relevant.get((b"dwc3@a600000", b"usb-phy"), b"")
+    nop = relevant.get((b"usb_nop_phy", b"phandle"))
+    if speed != b"high-speed\0" or status != b"disabled\0" or not nop or phy[4:] != nop:
+        raise ValueError(f"Device tree {index} lacks the OEM USB2 settings: speed={speed!r}, "
+                         f"SuperSpeed PHY={status!r}, USB PHY handles={phy.hex()}, dummy PHY={nop!r}")
 
 
 image = pathlib.Path(sys.argv[1])
@@ -62,7 +69,7 @@ while (start := dtbs.find(b"\xd0\x0d\xfe\xed", position)) >= 0:
     _, size, structure, strings, _, _, _, _, _, structure_size = struct.unpack_from(">10I", dtbs, start)
     if size > len(dtbs) - start or structure + structure_size > size or strings >= size:
         raise SystemExit("Invalid appended device tree size")
-    verify_tree(dtbs[start:start + size], structure, strings, structure_size)
+    verify_tree(dtbs[start:start + size], structure, strings, structure_size, trees)
     trees += 1
     position = start + size
 if not trees:

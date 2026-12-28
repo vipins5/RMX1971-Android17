@@ -5,6 +5,7 @@
 - Added this repository's update feed to LineageOS Updater.
 - Published a signed Android 17 package using the same OTA certificate as the December 25 build. The security patch level is 2026-11-01.
 - Upgraded the test RMX1971 from the December 25 ROM using the standalone December 26 F.06 recovery. Verified Android booted and reported this repository’s OTA feed. See the [release](https://github.com/vipins5/RMX1971-Android17/releases/tag/ota-20261227-52070111937-1) for installation instructions.
+- Wired USB debugging still fails on the December 27 build. The test phone selects device-tree overlay 48, which omits the OEM USB 2.0 settings present in the other overlays. A [USB board configuration candidate](patches/rmx1971-usb2-device-tree.patch) restores those settings in the base device tree for testing.
 
 ## 2026-12-25 · LineageOS 24.0 and standalone F.06 recovery
 

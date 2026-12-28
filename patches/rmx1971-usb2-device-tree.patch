@@ -1,7 +1,8 @@
 Subject: [PATCH] arm64: dts: use the OEM USB 2.0 configuration on RMX1971
 
 Backport the USB-only device tree settings from the RMX1971 OEM DTS port
-(kaderbava/android_kernel_realme_sdm710 commit 7d87fb8939770e).
+(kaderbava/android_kernel_realme_sdm710 commit 7d87fb8939770e). Apply
+the same configuration to the parallel 18097 definitions used by the build.
 
 diff --git a/arch/arm64/boot/dts/qcom/sdm845-670-usb-common.dtsi b/arch/arm64/boot/dts/qcom/sdm845-670-usb-common.dtsi
 --- a/arch/arm64/boot/dts/qcom/sdm845-670-usb-common.dtsi
@@ -22,3 +23,24 @@ diff --git a/arch/arm64/boot/dts/qcom/sdm845-670-usb-common.dtsi b/arch/arm64/bo
  		vdd-supply = <&pm8998_l1>;
  		core-supply = <&pm8998_l26>;
  		qcom,vdd-voltage-level = <0 880000 880000>;
+diff --git a/arch/arm64/boot/dts/18097/sdm845-670-usb-common.dtsi b/arch/arm64/boot/dts/18097/sdm845-670-usb-common.dtsi
+--- a/arch/arm64/boot/dts/18097/sdm845-670-usb-common.dtsi
++++ b/arch/arm64/boot/dts/18097/sdm845-670-usb-common.dtsi
+@@ -73,7 +73,8 @@
+ 			compatible = "snps,dwc3";
+ 			reg = <0x0a600000 0xcd00>;
+ 			interrupts = <0 133 0>;
+-			usb-phy = <&qusb_phy0>, <&usb_qmp_dp_phy>;
++			usb-phy = <&qusb_phy0>, <&usb_nop_phy>;
++			maximum-speed = "high-speed";
+ 			tx-fifo-resize;
+ 			linux,sysdev_is_parent;
+ 			snps,disable-clk-gating;
+@@ -182,6 +183,7 @@
+ 		compatible = "qcom,usb-ssphy-qmp-dp-combo";
+ 		reg = <0x88e8000 0x3000>;
+ 		reg-names = "qmp_phy_base";
++		status = "disabled";
+ 
+ 		vdd-supply = <&pm8998_l1>;
+ 		core-supply = <&pm8998_l26>;
