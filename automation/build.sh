@@ -8,6 +8,7 @@ serial="${OTA_RUN_ID:?missing build ID}"
 [[ "${OTA_PREVIOUS_SOURCE:-}" =~ ^([a-f0-9]{64})?$ ]]
 [[ "${OTA_RESUME_RUN:-}" =~ ^([0-9]+-[0-9]+)?$ ]]
 [[ "${OTA_USB_TEST:-false}" =~ ^(true|false)$ ]]
+[[ "${OTA_USB_REPACKAGE:-false}" =~ ^(true|false)$ ]]
 [[ $(id -un) == rombuilder ]]
 mountpoint -q "$base"
 cd "$base/lineage-24.0"
@@ -40,7 +41,11 @@ test -s .android-certs/releasekey.pk8
 fingerprint=$(openssl x509 -in .android-certs/releasekey.x509.pem -outform DER | sha256sum)
 [[ "${fingerprint%% *}" == "$expected_cert" ]]
 
-if [[ -n "${OTA_RESUME_RUN:-}" ]]; then
+if [[ "${OTA_USB_REPACKAGE:-false}" == true ]]; then
+    /bin/bash "$result/repackage-usb-ota.sh" "$result"
+    rom="$result/$(cat "$result/package.filename")"
+    source_hash=$(cat "$result/source.sha256")
+elif [[ -n "${OTA_RESUME_RUN:-}" ]]; then
     [[ "$OTA_SYNC" == false && "$OTA_RESUME_RUN" != "$serial" ]]
     compiled="$base/logs/ota/$OTA_RESUME_RUN"
     test ! -e "$compiled/usb-test.patch" && test ! -e "$compiled/boot-only"
@@ -173,6 +178,7 @@ test -s "$vendor/etc/vintf/manifest/android.hardware.sensors@2.0-multihal-RMX197
 fi
 
 # Older named ZIPs can be hard links to the latest OTA and share its mtime.
+if [[ "${OTA_USB_REPACKAGE:-false}" != true ]]; then
 mapfile -t zips < <(sed -nE 's@.*Package Complete: (out/target/product/RMX1971/lineage-24\.0-[0-9]{8}-UNOFFICIAL-RMX1971\.zip).*@\1@p' \
     "$compiled/build.log" | sort -u)
 if [[ "${#zips[@]}" -ne 1 || ! -s "${zips[0]}" || ! "${zips[0]}" -nt "$compiled/build-start" ]]; then
@@ -184,13 +190,14 @@ if [[ -n "${OTA_RESUME_RUN:-}" ]] && ! cmp --silent -- "$rom" out/target/product
     printf 'The requested ZIP does not match the current build output.\n' >&2
     exit 1
 fi
+cp --reflink=auto "$rom" "$result/"
+rom="$result/$(basename "$rom")"
+fi
 if ! grep -Fqx 'lineage.updater.uri=https://raw.githubusercontent.com/vipins5/RMX1971-Android17/main/ota/RMX1971.json' \
     out/target/product/RMX1971/system/product/etc/build.prop; then
     printf 'The product build properties are missing the RMX1971 OTA feed.\n' >&2
     exit 1
 fi
-cp --reflink=auto "$rom" "$result/"
-rom="$result/$(basename "$rom")"
 python3 - "$rom" "$source_hash" "$expected_cert" "$result/verify-usb2-boot.py" >"$result/result.json" <<'PY'
 import gzip
 import hashlib

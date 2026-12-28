@@ -173,23 +173,31 @@ def build(sync):
     previous = feed[0].get("source_sha256", "") if feed else ""
     resume = os.environ.get("OTA_RESUME_RUN", "")
     usb_test = os.environ.get("OTA_USB_TEST") == "true"
+    usb_repackage = os.environ.get("OTA_USB_REPACKAGE") == "true"
     if usb_test and (resume or sync != "false"):
         raise SystemExit("A USB test requires a fresh build of the current checkout")
+    if usb_repackage and (usb_test or resume or sync != "false" or not feed or feed[0]["datetime"] != 1798338443):
+        raise SystemExit("The USB OTA repack requires the original December 27 feed and the retained target files")
     if resume and (sync != "false" or not re.fullmatch(r"[0-9]+-[0-9]+", resume) or resume == RUN):
         raise SystemExit("Resume requires snapshot mode and a previous run ID in ID-attempt format")
     options = {"OTA_RUN_ID": RUN, "OTA_SYNC": sync, "OTA_PREVIOUS_SOURCE": previous,
-               "OTA_RESUME_RUN": resume, "OTA_USB_TEST": str(usb_test).lower()}
+               "OTA_RESUME_RUN": resume, "OTA_USB_TEST": str(usb_test).lower(),
+               "OTA_USB_REPACKAGE": str(usb_repackage).lower()}
     variables = " ".join("--setenv=" + shlex.quote(f"{k}={v}") for k, v in options.items())
     source = (ROOT / "automation" / "build.sh").read_text(encoding="utf-8")
     directory = f"/mnt/android-build/logs/ota/{RUN}"
     patch = (ROOT / "patches" / "rmx1971-usb2-device-tree.patch").read_text(encoding="utf-8")
     verify = (ROOT / "automation" / "verify-usb2-boot.py").read_text(encoding="utf-8")
+    repackage = (ROOT / "automation" / "repackage-usb-ota.sh").read_text(encoding="utf-8")
     patch_setup = f"""cat > {directory}/usb-board.patch <<'RMX_USB_PATCH'
 {patch}
 RMX_USB_PATCH
 cat > {directory}/verify-usb2-boot.py <<'RMX_USB_VERIFY'
 {verify}
 RMX_USB_VERIFY
+cat > {directory}/repackage-usb-ota.sh <<'RMX_USB_REPACKAGE_SCRIPT'
+{repackage}
+RMX_USB_REPACKAGE_SCRIPT
 """
     launcher = f"""#!/bin/bash
 set -e
@@ -263,6 +271,11 @@ fi
     else:
         tag = f"ota-{date:%Y%m%d}-{RUN}"
         name = f"Realme 5 Pro (RMX1971) · LineageOS 24.0 OTA · {date}"
+        cache_note = (
+            "The OTA was built with Android's release tools using the retained December 27 system "
+            "files, the hardware-tested boot image, and the standalone F.06 recovery.\n\n"
+            if usb_repackage else ""
+        )
         body = (
             "Unofficial LineageOS 24.0 (Android 17) for the Realme 5 Pro (RMX1971).\n\n"
             f"Android security patch level is {data['patch_level']}.\n\n"
@@ -270,6 +283,7 @@ fi
             "Restores the OEM USB 2.0 configuration for RMX1971. The patched kernel was tested "
             "on an RMX1971 that selects overlay 48. Windows recognized File Transfer and a wired "
             "ADB shell connected at 480 Mbps.\n\n"
+            f"{cache_note}"
             "## Installation\n\n"
             "Use **Settings → System → Updater** on a build already enrolled in this project's OTA feed. "
             "For a manual installation on Realme UI 2.0 F.06, use the standalone LineageOS Recovery from "
