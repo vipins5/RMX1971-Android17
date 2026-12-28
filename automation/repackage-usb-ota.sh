@@ -7,6 +7,9 @@ boot=/mnt/android-build/logs/ota/52364366620-1/boot.img
 recovery=/mnt/android-build/lineage-rmx1971-fw-recovery/artifacts/recovery.img
 host="$PWD/out/host/linux-x86"
 updater_uri=https://raw.githubusercontent.com/vipins5/RMX1971-Android17/main/ota/RMX1971.json
+export JAVA_HOME="$PWD/prebuilts/jdk/jdk21/linux-x86"
+export PATH="$JAVA_HOME/bin:$host/bin:$PATH"
+"$JAVA_HOME/bin/java" -version
 
 # This one-time repack uses the known target-files snapshot and the two images
 # that booted on the test phone. It makes the ZIP with Android's release tools.
@@ -72,7 +75,6 @@ PY
 # Rebuild filesystem images and recovery installation data affected by the
 # version or boot pair. The releasetools also regenerate signed AVB metadata.
 rm -f -- "$staged/IMAGES/"{system,system_ext,product,vendor,vbmeta,vbmeta_system,vbmeta_vendor}.img
-export PATH="$host/bin:$PATH"
 printf 'Regenerating system images and recovery installation data.\n'
 "$host/bin/add_img_to_target_files" --verbose --path "$host" --add_missing --rebuild_recovery "$staged"
 printf 'Signing the full RMX1971 OTA.\n'
