@@ -4,7 +4,7 @@
 
 - Added this repository's update feed to LineageOS Updater.
 - Published a signed Android 17 package using the same OTA certificate as the December 25 build. The security patch level is 2026-11-01.
-- The December 27 package has not been installed on the test phone. See the [release](https://github.com/vipins5/RMX1971-Android17/releases/tag/ota-20261227-52070111937-1) for installation instructions.
+- Upgraded the test RMX1971 from the December 25 ROM using the standalone December 26 F.06 recovery. Verified Android booted and reported this repository’s OTA feed. See the [release](https://github.com/vipins5/RMX1971-Android17/releases/tag/ota-20261227-52070111937-1) for installation instructions.
 
 ## 2026-12-25 · LineageOS 24.0 and standalone F.06 recovery
 
